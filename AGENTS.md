@@ -6,17 +6,17 @@ Shared instructions for every AI assistant used in this repo (Claude Code, Codex
 
 This is a uni project for the Master's course *Machine Learning* (Hochschule Hannover). Automated **OpenFOAM** CFD simulations of *Stoßlüften* (window ventilation) in one room with two windows produce a CSV dataset. An **ML surrogate model** will be trained on it later.
 
-- **Current phase: the dataset is nearly done; the ML part has started** in `ml/` (one notebook per model version, [ml/README.md](ml/README.md)).
+- **Current phase: preparing the presentation.** Simulations are finished (2026-11-26). The model versions are in `ml/` (one notebook per version, [ml/README.md](ml/README.md)); the final model is v5. The internal write-up for the slides is `docs/writeup/` (German).
 - [PLAN.md](PLAN.md) holds the agreed decisions, dataset columns and schedule. **Read it first.**
 - [VENTILATION_CFD_PROJECT.md](VENTILATION_CFD_PROJECT.md) is the original background spec. PLAN.md wins wherever they differ.
 - [DATASET_PLAN.md](DATASET_PLAN.md) plans the sweep generator (built) and the dataset writer (next).
 - [HPC_PLAN.md](HPC_PLAN.md) plans the remote sweep runner (Windows/WSL2 PC, control and status through GitHub). It is built and runs on the simulation PC (`hpc/`, operations guide `hpc/README.md`).
-- Status (2026-11-11):
+- Status (2026-11-26):
   - The pipeline is verified (PLAN.md §5–6). Decision M1: method B for same-wall cases, A otherwise; `cfd.run_case` applies it.
   - The inputs and CSV columns are decided and frozen (PLAN.md §2–3). The runs `train-v1` (150), `train-a-v1` and `train-a-turn-v1` (50 extra method A cases each), `train-a-v2` (300 extra method A cases) and `test-v1` (30) are drawn in `configs/sweep/`.
   - The remote runner (`hpc/`) runs on the simulation PC; its dashboard is off since 2026-11-05 (GitHub Pages). All four training runs are done (550 cases).
   - The training CSV is `results/dataset_550/dataset_550.csv` (2026-11-11: 541 ok, 9 failed: a frozen tracer in weak same-wall flows). `results/summary.csv` is the first 250 of these rows.
-  - **Next: fix the tracer solver settings, rerun the 9 cases, run `test-v1`**; see PLAN.md §9.
+  - **No more simulations** (Daniel, 2026-11-26): the tracer fix, the rerun of the 9 cases and `test-v1` will not happen; they are reported as limitations. Final model: v5 (gradient boosting, windows on different walls only), see `ml/README.md`.
 - Deadline: less than 6 weeks from 2026-10-14.
 
 ## Environment
@@ -132,6 +132,7 @@ python -m sweeps.dataset --hpc --runs train-v1 train-a-v1 train-a-turn-v1 train-
 - `ml/` holds the ML model versions, one notebook each (`v0_base.ipynb`, …), run in the course environment (`ml/requirements.txt`). Every version keeps the shared train/test split (sections 2–3) unchanged; from v3 on, choices are made by cross-validation on the training cases only and the test cases are scored once per version (seminar unit 4); scores t90 on the same test cases and writes `ml/results/<version>.csv` and `<version>_test_predictions.csv`; `ml/README.md` compares them. Each notebook starts with its flow diagram (`ml/flow_diagrams.py` → `ml/images/`). Notebooks are committed with their outputs.
 - `tests/`: pytest.
 - `docs/overview/overview.tex` is a one-page overview for the course (PDF next to it, `latexmk -pdf`). Update it when the status changes significantly.
+- `docs/writeup/writeup.tex` is the internal write-up for the presentation, in German (`latexmk -pdf`, PDF committed). Every number has a `% Quelle:` comment; derived numbers come from `docs/writeup/fakten.py`, new figures from `docs/writeup/make_figures.py` (both run with `ml/requirements.txt`).
 - `docs/images/` holds the images used in README.md. Re-render them when the geometry or the examples change.
 
 The rest of the planned layout is in spec §7.

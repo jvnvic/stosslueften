@@ -1,0 +1,387 @@
+% Interner Writeup als Grundlage für die Präsentation (Gruppe 1, Machine Learning, HS Hannover).
+% Bauen (aus diesem Ordner):  latexmk -pdf writeup.tex
+% Jede Zahl ist belegt: zitierte Werte mit "% Quelle: Datei:Zeile", berechnete Werte stammen aus
+% fakten.py (python docs/writeup/fakten.py), neue Abbildungen aus make_figures.py.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[ngerman]{babel}
+\usepackage[scaled=0.95]{helvet}
+\renewcommand\familydefault{\sfdefault}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{tabularx,booktabs}
+\usepackage{enumitem}
+\usepackage{csquotes}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+\usepackage{multirow}
+\usepackage{textcomp}
+\usepackage[hidelinks]{hyperref}
+
+% Zeichen, die im Text direkt als Unicode stehen
+\DeclareUnicodeCharacter{2212}{\ensuremath{-}}
+\DeclareUnicodeCharacter{03C4}{\ensuremath{\tau}}
+\DeclareUnicodeCharacter{03C9}{\ensuremath{\omega}}
+\DeclareUnicodeCharacter{2248}{\ensuremath{\approx}}
+\DeclareUnicodeCharacter{221D}{\ensuremath{\propto}}
+\DeclareUnicodeCharacter{2192}{\ensuremath{\rightarrow}}
+
+\graphicspath{{figures/}{../images/}{../demo/}{../../ml/images/}}
+\definecolor{muted}{HTML}{5A6572}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlist{itemsep=2pt,topsep=3pt,leftmargin=1.4em}
+\renewcommand{\arraystretch}{1.2}
+\setlength{\emergencystretch}{1.5em}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{\textbf{Stoßlüften: CFD-Datensatz und ML-Surrogatmodell}\\[4pt]
+\large Interner Writeup als Grundlage für die Präsentation}
+\author{Gruppe 1: Mareike Vollmer, Pascal Schön, Daniel Jovanovic\\
+\small Machine Learning, Hochschule Hannover}
+\date{Stand: 26.\,11.\,2026}
+
+\begin{document}
+\maketitle
+
+% ------------------------------------------------------------------------------------------------
+\section*{Kurzfassung}
+% Quelle: fakten.py (Zeilen, Laufzeiten), ml/results/v5_no_same_wall.csv, ml/results/v4_ensembles.csv
+Wir haben untersucht, wie schnell beim Stoßlüften die Luft in einem Raum mit zwei Fenstern ausgetauscht wird, abhängig davon, wo die Fenster sitzen, wie weit sie offen sind und wie stark der Wind weht. Dazu wurden 550 Strömungssimulationen (CFD) automatisch gerechnet; 541 davon sind verwertbar. Eine Simulation dauert je nach Methode im Median 7 oder 103 Minuten. Auf diesen Daten wurde ein ML-Modell trainiert, das dieselbe Frage in Millisekunden beantwortet (\emph{Surrogatmodell}).
+
+% Quelle: ml/results/v5_no_same_wall.csv (MAE 31,0 s, R² 0,904, 92 Fälle), PLAN.md:188 (±15 %), fakten.py (41 Fälle), Abschnitte 12 und 7
+\begin{itemize}
+  \item \textbf{Endmodell (v5):} Gradient Boosting auf $\log\tau$, nur für Fenster an \emph{verschiedenen} Wänden. Auf 92 Testfällen liegt die vorhergesagte Zeit bis 90\,\% Luftaustausch (t90) im Mittel 31\,s daneben, R²\,=\,0,90.
+  \item \textbf{Fenster an derselben Wand} sind physikalisch schwierig (kaum Durchströmung), numerisch unsicherer (±15\,\%) und im Datensatz selten (41 Fälle). Sie sind deshalb nicht Teil des Endmodells.
+  \item \textbf{Grenzen:} Der unabhängige Testlauf (\code{test-v1}, 30 Fälle) wurde nicht mehr gerechnet; die Testfälle aus dem Datensatz wurden für den Vergleich mehrerer Versionen benutzt. Nur eine Windrichtung, keine Temperatureffekte, leerer Raum.
+\end{itemize}
+
+% ================================================================================================
+\part*{Teil I: Die Simulation}
+\addcontentsline{toc}{part}{Teil I: Die Simulation}
+
+\section{Fragestellung und Idee}
+Beim Stoßlüften öffnet man für einige Minuten die Fenster weit, um die Raumluft auszutauschen. Wie schnell das geht, hängt von vielen Dingen ab: Liegen die Fenster gegenüber (Durchzug) oder nebeneinander? Sind sie gedreht oder nur gekippt? Wie stark weht der Wind?
+
+Diese Frage lässt sich mit einer \textbf{Strömungssimulation (CFD, Computational Fluid Dynamics)} beantworten: Der Computer berechnet, wie die Luft um das Haus und durch die Fenster strömt. Das ist aufwendig. Ein Fall dauert bei uns im Median 6,8\,min mit der schnellen und 103\,min mit der genauen Methode (Abschnitt~\ref{sec:methoden}). Ein ML-Modell, das aus vielen solchen Simulationen gelernt hat, liefert die Antwort dagegen sofort. Es ersetzt die Simulation für neue Fensterstellungen, daher der Name \emph{Surrogatmodell}.
+% Quelle: fakten.py, "Rechenzeit pro Fall" (Median A 6,8 min, B 102,7 min)
+
+\section{Der Aufbau}
+% Quelle: PLAN.md:11-18, configs/default.yaml:14-24, README.md:33
+\begin{itemize}
+  \item \textbf{Raum:} innen 5,0\,m × 4,0\,m × 2,5\,m (50\,m³), Wände und Dach 0,3\,m dick, in einem frei stehenden Gebäude ohne Nachbarhäuser.
+  \item \textbf{Fenster:} zwei Dreh-Kipp-Fenster, je 1,0\,m breit und 1,25\,m hoch, Brüstung 0,9\,m. Der Flügel ist eine 6\,cm dicke Platte, die nach innen aufgeht.
+  \item \textbf{Öffnungsarten:} \emph{gedreht} (wie eine Tür, Scharnier links oder rechts) mit 15–90° oder \emph{gekippt} mit festen 6° (oben ein Spalt von etwa 13\,cm).
+  \item \textbf{Wind:} immer von Süden, frontal auf die Südfassade.
+  \item \textbf{Drei Layouts} (Abb.~\ref{fig:layouts}): beide Fenster in der Südwand (\emph{gleiche Wand}), Süd und Nord (\emph{gegenüberliegend}, Querlüftung) oder Süd und Ost (\emph{übereck}).
+\end{itemize}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{layouts.png}
+  \caption{Die drei Layouts, Dach entfernt. Blau: geöffnete Flügel; Pfeil: Wind von Süden. Links gleiche Wand, Mitte gegenüberliegend, rechts übereck. (Beschriftung englisch, aus \code{docs/images}.)}
+  \label{fig:layouts}
+\end{figure}
+
+\section{Die Eingangsgrößen}
+Jede Simulation ist durch zehn Werte festgelegt. Sie sind später die Eingänge (Features) des ML-Modells.
+% Quelle: PLAN.md:27-36, configs/sweep/*/spec.yaml, results/README.md:37-49
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+Größe & Bereich & Bedeutung \\
+\midrule
+\code{layout} & 3 Werte & gleiche Wand, gegenüberliegend, übereck \\
+\code{window1\_x\_m}, \code{window2\_x\_m} & 0,7\,m … Wandlänge − 0,7\,m & Lage der Fenstermitte entlang der Wand \\
+\code{window\_mode} (je Fenster) & turn / tilt & gedreht oder gekippt \\
+\code{window\_angle\_deg} (je Fenster) & 15–90° bzw. 6° & Öffnungswinkel \\
+\code{window\_hinge} (je Fenster) & left / right / none & Scharnierseite; \code{none} bei gekippten Fenstern \\
+\code{wind\_speed\_ms} & 1–5\,m/s & Windgeschwindigkeit auf Dachhöhe \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Wie die Fälle ausgewählt wurden.} Die Werte wurden nicht von Hand gewählt, sondern zufällig, aber gleichmäßig über die Bereiche verteilt gezogen (\emph{Latin Hypercube}, je Layout getrennt). Zwei Regeln sortieren unmögliche Fälle aus: Fenster in derselben Wand brauchen mindestens 1,2\,m Abstand ihrer Mitten, und geöffnete Flügel müssen mindestens 10\,cm voneinander entfernt bleiben. In solchen Fällen wurden nur die Fensterpositionen neu gezogen.
+% Quelle: DATASET_PLAN.md:64-74, geometry/windows.py:28,199-208, sweeps/generate.py:96-110
+
+% ------------------------------------------------------------------------------------------------
+\section{Wie eine Simulation abläuft}
+Jeder Fall läuft vollautomatisch in vier Schritten ab.
+
+\paragraph{1. Rechengebiet und Wind.} Simuliert wird nicht nur der Raum, sondern auch die Luft um das Haus: ein Quader von etwa 34\,m × 61\,m × 17\,m, der sich hinter dem Haus weiter erstreckt (fünf Gebäudehöhen davor, seitlich und darüber, 15 dahinter). Am Einlass weht der Wind mit einem realistischen Höhenprofil: Am Boden ist er langsamer, nach oben wird er schneller, wie über offenem Gelände mit niedrigem Bewuchs (Rauigkeitslänge 0,03\,m). Dieser Aufbau folgt einem Validierungsfall von OpenFOAM (\code{atmDownstreamDevelopment}).
+% Quelle: PLAN.md:19 (5 H / 15 H, H = 2,8 m), docs/demo/demo_1_mesh.png ("34 × 61 m"), configs/default.yaml:41 (z0 = 0,03 m, "open terrain"), cfd/templates/flow/0/include/ABLConditions:2
+
+\paragraph{2. Rechengitter.} Der Computer kann die Luft nicht als Ganzes berechnen. Er teilt sie in rund 100\,000 kleine Zellen auf und rechnet für jede Zelle Geschwindigkeit und Druck aus. An den Fenstern sind die Zellen nur 5\,cm groß, im Raum 20\,cm, weit weg vom Haus bis 2\,m (Abb.~\ref{fig:mesh}). Im Datensatz hat ein Gitter im Mittel 104\,715 Zellen.
+% Quelle: configs/default.yaml:34-37 (0,05 / 0,2 / 0,4 / 2,0 m), PLAN.md:228 (103k), fakten.py "Gitterzellen"
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.78\textwidth]{demo_1_mesh.png}
+  \caption{Rechengitter eines Beispielfalls (übereck). Oben links das ganze Gebiet, oben rechts der Raum im Schnitt auf Fensterhöhe, unten links ein senkrechter Schnitt durch ein Fenster, unten rechts das Oberflächengitter. Je dunkler, desto kleiner die Zellen. (Beschriftung englisch, aus \code{docs/demo}.)}
+  \label{fig:mesh}
+\end{figure}
+
+\paragraph{3. Die Windströmung.} Wind ist turbulent, er schwankt ständig. Statt jede Böe zu berechnen, rechnet die schnelle Methode mit der \emph{zeitlich gemittelten} Strömung und bildet die Wirkung der Turbulenz mit einem Modell ab (RANS mit dem k-ω-SST-Turbulenzmodell, Programm OpenFOAM). Der Löser verbessert die Strömung in 2000 Schritten; verwendet wird der Mittelwert über die zweite Hälfte, damit das Ergebnis nicht davon abhängt, wo genau er aufhört.
+% Quelle: cfd/templates/flow/constant/turbulenceProperties (kOmegaSST), configs/default.yaml:42 (2000), cfd/templates/flow/system/monitors:34-48 (fieldAverage ab Iteration 1000)
+
+\paragraph{4. Der Luftaustausch: ein virtueller Farbstoff.} Zu Beginn wird die Raumluft gedanklich eingefärbt (Wert 1), die Außenluft ist farblos (Wert 0). Dann wird 600\,s lang in Schritten von 0,2\,s verfolgt, wie die Strömung den Farbstoff aus dem Raum trägt (Abb.~\ref{fig:tracer}). Daraus entstehen die Ergebnisse:
+\begin{itemize}
+  \item \textbf{Frischluftanteil:} 1 minus der mittlere Farbstoffgehalt im Raum; im Datensatz alle 30\,s, also 20 Werte (\code{fresh\_frac\_030s} … \code{fresh\_frac\_600s}).
+  \item \textbf{t90:} die Zeit, bis 90\,\% der Raumluft ersetzt sind. Wird das in 600\,s nicht erreicht, bleibt der Wert leer.
+  \item \textbf{τ (Zeitkonstante):} Die Kurven verlaufen fast genau wie $1-e^{-t/\tau}$. τ wird an die ganze Kurve angepasst und ist deshalb \emph{immer} definiert. Nach τ sind 63\,\% ersetzt, nach $\ln(10)\cdot\tau \approx 2{,}3\,\tau$ sind es 90\,\%. In den Daten liegt t90/τ zwischen 2,03 und 2,65 (Median 2,32).
+\end{itemize}
+% Quelle: PLAN.md:20,48-50, configs/default.yaml:44-45, analysis/metrics.py:49-68, fakten.py "t90 / tau"
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{default_tracer.png}\\[4pt]
+  \includegraphics[width=0.72\textwidth]{default_curve.png}
+  \caption{Beispielfall: gegenüberliegende Fenster, beide 90° gedreht, Wind 3\,m/s. Oben: Draufsicht auf Fensterhöhe, dunkel ist noch alte Raumluft (nach 30, 60 und 120\,s sind 59, 83 und 97\,\% ersetzt). Unten: Anteil ersetzter Luft über der Zeit; 90\,\% sind nach 76\,s erreicht. (Beschriftung englisch, aus \code{docs/images}.)}
+  \label{fig:tracer}
+\end{figure}
+% Quelle: README.md:41-55, Bildtitel in default_tracer.png und default_curve.png
+
+Technisches Detail: Für den Farbstoff haben wir einen eigenen Löser (\code{tracerFoam}) geschrieben, der neben dem Transport durch die Strömung auch die Durchmischung durch Turbulenz berücksichtigt. Er verwendet ein einfaches, robustes Rechenverfahren, weil genauere Verfahren an den Fensterflügeln unphysikalische Werte (weit außerhalb von 0…1) lieferten.
+% Quelle: PLAN.md:90-91 (D = nu/Sc + nut/Sct, Sct = 0,7; second-order schemes overshoot to C = -114...+252, max Courant ~100)
+
+% ------------------------------------------------------------------------------------------------
+\section{Schnelle und genaue Methode}\label{sec:methoden}
+Die zeitlich gemittelte Strömung (Schritt 3) ist schnell, kann aber Strömungen nicht abbilden, die ständig hin und her schwanken. Deshalb gibt es zwei Methoden:
+\begin{itemize}
+  \item \textbf{Methode A (schnell):} gemittelte Strömung, darauf der Farbstoff. Median 6,8\,min pro Fall.
+  \item \textbf{Methode B (genau):} Die Strömung wird zeitlich aufgelöst berechnet (URANS): erst 60\,s Einschwingen, dann 600\,s mit Farbstoff. Median 103\,min pro Fall, also etwa 15-mal so teuer.
+\end{itemize}
+% Quelle: PLAN.md:83-84, configs/default.yaml:46 (60 s spin-up), fakten.py "Rechenzeit pro Fall" (Faktor 15,2; B-Zeit enthält die A-Stufen; je Fall 4 Kerne, 2 Fälle gleichzeitig)
+
+\textbf{Vergleich an 12 Fällen} (Abb.~\ref{fig:methoden}): Beide Methoden wurden an denselben Fällen gerechnet, die alle Layouts und Öffnungsarten abdecken.
+\begin{itemize}
+  \item \textbf{Fenster an verschiedenen Wänden:} In allen 7 Fällen stimmt τ auf 3\,\% überein, die Kurven auf etwa einen Prozentpunkt, auch bei gekippten Fenstern und 1\,m/s Wind.
+  \item \textbf{Fenster an derselben Wand:} τ weicht um −6 bis +31\,\% ab, ohne feste Richtung. Ein Korrekturfaktor ist deshalb nicht möglich. In Methode B schwankt die Strömung an den Fenstern stark und tauscht so Luft aus; die gemittelte Strömung zeigt dagegen fast keinen Durchfluss von einem Fenster zum anderen.
+\end{itemize}
+% Quelle: PLAN.md:132-153 (Tabelle und Findings 1-2), PLAN.md:125
+
+\textbf{Entscheidung M1 (Team, 15.\,10.\,2026):} Methode B für Fenster an derselben Wand, Methode A für alle anderen. So haben alle Ergebnisse B-Qualität, bei etwa 2 statt 5 Tagen Rechenzeit für den geplanten Datensatz.
+% Quelle: PLAN.md:166-170
+
+\begin{figure}[ht]
+  \centering
+  % Quelle: PLAN.md:132 (12 Fälle), docs/images/method_comparison.png
+  \includegraphics[width=\textwidth]{method_comparison.png}
+  \caption{Methode A (blau) gegen B (orange) an 12 Fällen: Anteil ersetzter Luft über der Zeit. Obere zwei Reihen bis auf das letzte Feld: verschiedene Wände, deckungsgleich. Gleiche Wand: deutliche Abweichungen. (Beschriftung englisch, aus \code{docs/images}.)}
+  \label{fig:methoden}
+\end{figure}
+
+\section{Wie verlässlich sind die Ergebnisse?}
+Eine Simulation kann falsche Zahlen liefern, die trotzdem plausibel aussehen. Deshalb wurde vor dem großen Lauf geprüft:
+\begin{itemize}
+  \item \textbf{Gittergröße:} gröbere und feinere Gitter (53\,000 bis 249\,000 Zellen) ändern t90 um höchstens ±2,5\,\% und τ um ±1,5\,\%; ein um 1\,cm verschobenes Fenster ebenso wenig. Bei gleicher Wand ändert das gröbere Gitter τ dagegen um 17\,\%, und Methode B streut für sich schon um etwa ±5\,\%. Daraus folgt eine Unsicherheit von etwa \textbf{±3\,\% für Fälle an verschiedenen Wänden und ±15\,\% für Fälle an derselben Wand}.
+  \item \textbf{Zeitschritt:} t90 = 66,84\,s bei 0,1\,s und 66,88\,s bei 0,2\,s Zeitschritt.
+  \item \textbf{Physik:} τ ist umgekehrt proportional zur Windgeschwindigkeit: τ·U ändert sich zwischen 1 und 3\,m/s nur um 0,3\,\% (Methode A). Dreifacher Wind tauscht die Luft also dreimal so schnell aus. Für Fenster an derselben Wand stimmt τ mit einfachen Lehrbuchformeln für einseitige Lüftung überein (τ ≈ 210–250\,s gegen 249\,s mit A).
+  \item \textbf{Jeder Fall} wird automatisch geprüft: Verlauf der Kurve, Zuluft gleich Abluft, Gittergröße. Fehlerhafte Fälle werden als \code{failed} markiert.
+\end{itemize}
+% Quelle: PLAN.md:225-234 (Gitterstudie), PLAN.md:154 (gleiche Wand -17 %), PLAN.md:183 (B ±5 %), PLAN.md:188 (±15 % / ±3 %), PLAN.md:92 (Zeitschritt), PLAN.md:155 (tau*U), PLAN.md:126 (Lehrbuchformeln), sweeps/dataset.py:52-56,140-229 (Prüfungen)
+
+% ------------------------------------------------------------------------------------------------
+\section{Die Läufe in Etappen}\label{sec:laeufe}
+Gerechnet wurde auf einem eigenen Simulations-PC (8 Kerne, 32\,GB RAM), der über GitHub ferngesteuert wurde: jeweils zwei Fälle gleichzeitig mit je 4 Kernen. Die Fälle entstanden nicht in einem Lauf, sondern in Etappen:
+% Quelle: HPC_PLAN.md:18,229, hpc/runs/*.yaml (slots 2, procs 4)
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}l r l l r X@{}}
+\toprule
+Lauf & Fälle & Layouts & gedreht & Dauer & Anlass \\
+\midrule
+\code{train-v1} & 150 & alle drei, je 50 & 50\,\% & 48,1\,h & geplanter Trainingsdatensatz (16.–18.\,10.) \\
+\code{train-a-v1} & 50 & gegenüber, übereck & 50\,\% & \multirow{2}{*}{6,2\,h} & Nacht vom 18.\ zum 19.\,10.\ mit schnellen Fällen nutzen \\
+\code{train-a-turn-v1} & 50 & gegenüber, übereck & 100\,\% & & dazu 50 Fälle ohne gekippte Fenster \\
+\code{train-a-v2} & 300 & gegenüber, übereck & 75\,\% & 18,6\,h & mehr Daten, vor allem gedrehte Fenster (27./28.\,10.) \\
+\code{test-v1} & 30 & alle drei, je 10 & 50\,\% & – & gezogen, aber \textbf{nie gerechnet} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+% Quelle: fakten.py "Läufe" (Fälle je Layout, Start/Ende aus origin/hpc-status), configs/sweep/*/spec.yaml (turn_share),
+% log.md:612-613 ("use the night for 50 more fast-method cases", "without tilted windows"), log.md:645 (train-a-v2),
+% Abschnitt "test-v1": kein Ordner auf origin/hpc-results, nie in hpc/control.yaml
+
+\textbf{Warum die Zusatzläufe nur Fenster an verschiedenen Wänden enthalten:} Sie wurden bewusst als Läufe mit der schnellen Methode A angelegt. Ein Fall an derselben Wand braucht Methode B und damit im Median 103 statt 7\,min. In den 18,6\,h von \code{train-a-v2} wären statt 300 nur etwa 22 Gleichwand-Fälle möglich gewesen.
+% Quelle: log.md:612,645 ("fast-method cases"), fakten.py "Rechenzeit pro Fall" (22 B-Fälle in der Zeit von train-a-v2)
+
+\textbf{Folge:} Der Datensatz ist unausgewogen. Von 550 Fällen liegen je 250 an gegenüberliegenden und an übereck liegenden Wänden, aber nur 50 an derselben Wand, davon 41 verwertbar. Insgesamt sind 746 Fenster gedreht und 336 gekippt (verwertbare Fälle).
+% Quelle: fakten.py "Datensatz" und "Fenster in den ok-Zeilen"
+
+\section{Warum die Ergebnisse für Fenster an derselben Wand schlecht aussehen}\label{sec:gleichwand}
+Vier Ursachen kommen zusammen.
+
+\textbf{1. Physik: kaum Durchzug.} Liegen beide Fenster in derselben Wand, strömt fast keine Luft von einem Fenster zum anderen; die Luft wird nur durch das Hin- und Herschwanken der Strömung an den Öffnungen ausgetauscht (einseitige Lüftung). Bei schwacher Strömung kann die gemittelte Lösung außerdem in verschiedenen Zuständen landen. Das zeigt sich deutlich in den Daten (Abb.~\ref{fig:tau}):
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & verschiedene Wände (500) & gleiche Wand (41) \\
+\midrule
+τ, Median & 89\,s & 407\,s \\
+erreichen t90 innerhalb 600\,s & 91–92\,\% & 17\,\% (7 Fälle) \\
+ersetzte Luft nach 600\,s, Mittel & 97\,\% & 74\,\% \\
+Exponent von τ über der Windgeschwindigkeit & −0,95 / −0,96 & −0,48 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Bei Querlüftung halbiert doppelter Wind die Zeitkonstante, an derselben Wand wirkt der Wind deutlich schwächer.
+% Quelle: PLAN.md:125,127,153 (Physik), fakten.py "Je Layout" und "Wind-Exponent"
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.85\textwidth]{tau_layout.png}
+  \caption{Zeitkonstante τ aller verwertbaren Fälle je Layout (logarithmische Achse). Box: mittlere 50\,\%, Strich: Median, Antennen: Minimum bis Maximum. Oberhalb der gestrichelten Linie werden 90\,\% nicht in 600\,s erreicht. Neu erstellt mit \code{make\_figures.py}.}
+  \label{fig:tau}
+\end{figure}
+
+\textbf{2. Ein numerischer Fehler: der eingefrorene Farbstoff.} In 9 der 50 Gleichwand-Fälle hat sich der Farbstoff in Methode B fast nicht bewegt: Nach 600\,s waren nur 0,1–5\,\% der Luft ersetzt, in 146 bis 598 von 600 Sekunden änderte sich gar nichts. Ursache ist eine Lösereinstellung (Toleranz $10^{-7}$ ohne Mindestanzahl an Iterationen): Bei sehr schwacher Strömung liegt der Fehler (das Residuum) schon zu Beginn eines Zeitschritts unter dieser Toleranz, und der Löser überspringt seine Iterationen. Der Farbstoff bleibt dann einfach stehen. Betroffen sind genau die 9 Fälle mit der schwächsten Raumströmung aller 50 Gleichwand-Fälle (mittlere Luftgeschwindigkeit im Raum 0,012–0,033\,m/s gegen 0,034–0,178\,m/s bei den übrigen), meist mit gekippten Fenstern (8 von 9) und Wind von 1,0–2,6\,m/s. Die automatische Prüfung hat sie erkannt und als \code{failed} markiert. Die vorgesehene Korrektur und Neuberechnung wurde nicht mehr durchgeführt.
+% Quelle: PLAN.md:278-282 (Fälle, 0,1-5 %, Ursache), dataset_info.json (146-598 Schritte), sweeps/dataset.py:53,150-152 (Erkennung),
+% fakten.py "Gleichwand: mittlere Luftgeschwindigkeit" (Raumgeschwindigkeit aus origin/hpc-results), git log cfd/ (keine Änderung nach 19.10.)
+
+\textbf{3. Größere Unsicherheit.} Ergebnisse an derselben Wand hängen stärker vom Gitter ab und streuen in Methode B für sich um etwa ±5\,\%. Ihre Unsicherheit liegt bei etwa ±15\,\% statt ±3\,\%. Auch im Datensatz unterscheiden sich A und B für diese Fälle: τ aus Methode A weicht in den 41 Fällen um −14 bis +43\,\% von B ab (Median +6\,\%).
+% Quelle: PLAN.md:183-188, fakten.py "Gleichwand: Methode A gegen B" (PLAN.md:279 nennt -10...+15 %; das gilt für den Frischluftanteil nach 600 s, nicht für tau)
+
+\textbf{4. Wenige Fälle.} Mit 41 verwertbaren Fällen gegenüber 500 sind Fenster an derselben Wand im Datensatz die Ausnahme. Wie sich das im ML-Teil auswirkt, zeigt Abschnitt~\ref{sec:entscheidung}.
+
+% ================================================================================================
+\part*{Teil II: Das ML-Modell}
+\addcontentsline{toc}{part}{Teil II: Das ML-Modell}
+
+Die Modelle liegen als ein Jupyter-Notebook pro Version in \code{ml/} (v0 bis v5), alle mit scikit-learn wie in der Vorlesung. Jede Version ändert gegenüber der vorigen möglichst nur eine Sache. Jedes Notebook beginnt mit einem Ablaufdiagramm (Abb.~\ref{fig:ablauf}).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\textwidth]{v5_no_same_wall_flow.png}
+  \caption{Ablauf der Endversion v5: Daten (grau), Training auf den Entwicklungsdaten mit Kreuzvalidierung (blau), einmalige Bewertung auf den Testfällen (orange). Markiert ist, was gegenüber v4 neu ist. (Beschriftung englisch, aus \code{ml/images}.)}
+  \label{fig:ablauf}
+\end{figure}
+
+\section{Datenaufbereitung}
+\begin{itemize}
+  \item \textbf{Zeilen:} nur Fälle mit \code{status = ok} (541 von 550).
+  \item \textbf{Features:} nur die zehn Werte, die \emph{vor} der Simulation feststehen (Tabelle in Abschnitt~3). Alle Ergebnisspalten (Kurvenpunkte, Luftdurchsatz, Werte der Methode A, Zellzahl, Rechenzeit) bleiben draußen, sonst würde das Modell aus dem Ergebnis lernen (Data Leakage). Hinweis: \code{hinge = none} tritt genau bei gekippten Fenstern auf, enthält also dieselbe Information wie \code{mode = tilt}.
+  \item \textbf{Zielgröße – das Problem mit t90:} 76 der 541 Fälle erreichen 90\,\% nicht in 600\,s, ihr t90 ist leer. Ein Regressor braucht aber einen Zahlenwert. v0 ließ diese Fälle weg; dabei fielen 34 der 41 Gleichwand-Fälle heraus.
+  \item \textbf{Lösung ab v1:} Vorhergesagt wird $\log\tau$, das für \emph{jeden} Fall existiert; t90 folgt als $\ln(10)\cdot\tau$. Diese Umrechnung allein kostet nur 5,0\,s mittleren Fehler (mit dem simulierten τ). Der Logarithmus hält τ positiv und bewertet Fehler relativ: 20\,\% daneben zählt bei 60\,s so viel wie bei 600\,s.
+  \item \textbf{log(Windgeschwindigkeit) ab v2:} τ ist ungefähr proportional zu $1/U$ (Exponent −0,95), also ist $\log\tau$ linear in $\log U$.
+  \item \textbf{Vorverarbeitung in der Pipeline:} Logarithmus der Windgeschwindigkeit, Standardisierung der Zahlen und One-Hot-Kodierung der Kategorien, zusammengefasst in einem \code{ColumnTransformer} (mit \code{FunctionTransformer}, \code{StandardScaler} und \code{OneHotEncoder}). Die Eingänge haben keine Fehlwerte, daher kein Imputer.
+  \item \textbf{Ein gemeinsamer Split für alle Versionen:} 80/20, \code{random\_state = 42}, geschichtet nach Layout und \enquote{t90 erreicht}. Das ergibt 432 Trainings- und 109 Testfälle (93 davon mit t90; 33 bzw.\ 8 Gleichwand-Fälle). Ohne die Schichtung nach Layout landeten nur 5 der 41 Gleichwand-Fälle im Test.
+  \item \textbf{Ab v3 wie in Einheit 4:} Die Trainingsfälle sind die Entwicklungsdaten. Modelle und Hyperparameter werden nur per 5-facher Kreuzvalidierung (\code{KFold}, \code{GridSearchCV}) ausgewählt; die Testfälle werden pro Version einmal am Ende benutzt. Die Auswahlmetrik wurde vor dem Tuning festgelegt: MAE von $\log\tau$.
+\end{itemize}
+% Quelle: ml/v0_base.ipynb Abschn. 2-3, ml/v1_tau.ipynb Abschn. 3, ml/v2_log_wind.ipynb Abschn. 4, ml/v3_cv_tuning.ipynb Abschn. 2.2,
+% fakten.py "ML: gemeinsamer Split", "t90 aus simuliertem tau", "Wind-Exponent"; log.md 2026-11-12 (Metrik vorab gewählt, Schichtung nach Layout: 5 statt 8 Gleichwand-Testfälle)
+
+\section{Die Versionen v0 bis v5}
+Die Tabelle zeigt für jede Version das beste Modell, bewertet auf denselben 93 Testfällen mit t90 (v5: 92, siehe unten). MAE ist der mittlere absolute Fehler von t90 in Sekunden.
+% Quelle: ml/results/<version>.csv, ml/README.md "Versions", fakten.py "ML: Versionen"
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}l X l r r@{}}
+\toprule
+Version & Änderung & bestes Modell & MAE t90 & R² t90 \\
+\midrule
+– & Referenz: immer der Mittelwert & DummyRegressor & 115\,s & 0,00 \\
+v0 & Vorlage aus Einheit 3, Ziel t90 direkt & DecisionTree & 42\,s & 0,81 \\
+v1 & Ziel $\log\tau$, alle Fälle & LinearRegression & 50\,s & 0,71 \\
+v2 & Wind als $\log U$ & LinearRegression & 47\,s & 0,75 \\
+v3 & Einheit 4: Kreuzvalidierung, Grid Search & DecisionTree (getunt) & 44\,s & 0,80 \\
+v4 & + Random Forest, Gradient Boosting & GradientBoosting & \textbf{31\,s} & \textbf{0,89} \\
+v5 & wie v4, ohne gleiche Wand & GradientBoosting & 31\,s\textsuperscript{*} & 0,90\textsuperscript{*} \\
+\bottomrule
+\end{tabularx}\\[2pt]
+{\small\textsuperscript{*} auf den 92 Testfällen an verschiedenen Wänden; direkt vergleichbar mit v4 nur auf denselben Fällen (Abschnitt~\ref{sec:entscheidung}).}
+\end{center}
+
+\paragraph{v0 – Basis.} Die Vorlage aus der Vorlesung mit unseren Daten: Mittelwert, LinearRegression, Ridge und Entscheidungsbaum (Tiefe 4) auf t90. Der Baum ist am besten (42\,s). Schwächen: Die 76 langsamsten Fälle fehlen, das Modell kennt nur 6 Gleichwand-Fälle. Die linearen Modelle sagen für schnelle Fälle negative Zeiten voraus (bis −25\,s), weil der Wind nicht additiv, sondern als Faktor wirkt.
+% Quelle: ml/v0_base.ipynb Abschn. 9
+
+\paragraph{v1 – τ statt t90.} Gleiche Modelle, Ziel $\log\tau$ für alle 432 Trainingsfälle. Bei t90 \emph{nicht} klar besser: Für schnelle Fälle halbiert sich der Fehler der linearen Modelle etwa, für langsame wächst er, weil ein Modell auf $\log\tau$ relative Fehler macht (typisch 18\,\%) und die bei großem τ viele Sekunden sind. Gewinn: keine unmöglichen Werte mehr, alle Fälle zählen, und das Modell kann \enquote{t90 > 600\,s} vorhersagen (6 von 16 solchen Testfällen erkannt). Die Faktoren des linearen Modells sind physikalisch plausibel: gleiche Wand verlängert τ etwa um den Faktor 3,8, ein gekipptes Fenster etwa um den Faktor 2.
+% Quelle: ml/v1_tau.ipynb Abschn. 9
+
+\paragraph{v2 – log(Windgeschwindigkeit).} Die linearen Modelle werden in allen t90-Werten besser (MAE 50 → 47\,s, R² 0,71 → 0,75) und erkennen 11 von 16 Fällen mit t90 > 600\,s. Das Modell lernt τ ∝ $U^{-0{,}97}$, passend zur Physik. Der Entscheidungsbaum ändert sich nicht: Ein Logarithmus ändert die Reihenfolge der Werte nicht, also auch nicht die Aufteilungen des Baums.
+% Quelle: ml/v2_log_wind.ipynb Abschn. 7 und 9
+
+\paragraph{v3 – Bewertung und Tuning nach Einheit 4.} Das Notebook der Einheit 4 mit unseren Daten: Baseline, Ridge und Baum in der Kreuzvalidierung, Grid Search für den Baum (beste Wahl: Tiefe 8, Blattgröße 1), dann ein einziger Test (t90: 44\,s, R² 0,80). Der Klassifikationsteil der Einheit wurde übertragen auf die Frage \enquote{erreicht der Fall 90\,\% in 600\,s?}: Die logistische Regression findet 13 der 16 langsamen Testfälle bei 2 Fehlalarmen.
+% Quelle: ml/v3_cv_tuning.ipynb Abschn. 5
+
+\paragraph{v4 – Ensembles.} Vier Kandidaten, jeder mit eigener Grid Search und denselben 5 Folds; gewählt wird der kleinste CV-Fehler von $\log\tau$ (Abb.~\ref{fig:cv}). Gradient Boosting (Tiefe 4, 2000 Bäume, Lernrate 0,02) gewinnt klar und erreicht im Test 31\,s und R² 0,89, das beste Ergebnis bis dahin. Es erkennt 12 der 16 langsamen Testfälle ohne Fehlalarm. Am wichtigsten sind die Windgeschwindigkeit, die beiden Öffnungswinkel und das Layout; die Fensterposition entlang der Wand spielt kaum eine Rolle.
+% Quelle: ml/v4_ensembles.ipynb Abschn. 4.2, 5, 6 und 8; ml/results/v4_ensembles_cv.csv
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Kandidat (v4) & CV-MAE von $\log\tau$ & τ typisch daneben & Trainings-MAE \\
+\midrule
+Gradient Boosting & 0,147 ± 0,019 & 16\,\% & 0,005 \\
+Random Forest & 0,182 ± 0,008 & 20\,\% & 0,067 \\
+Entscheidungsbaum & 0,219 ± 0,022 & 24\,\% & 0,065 \\
+Ridge & 0,221 ± 0,018 & 25\,\% & 0,211 \\
+Baseline (Median) & 0,705 ± 0,027 & 102\,\% & 0,701 \\
+\bottomrule
+\end{tabular}
+\end{center}
+% Quelle: ml/results/v4_ensembles_cv.csv, fakten.py "Kreuzvalidierung" (typischer Fehler = exp(MAE) - 1)
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.7\textwidth]{v4_cv.png}
+  \caption{v4: CV-Fehler von $\log\tau$ der vier getunten Kandidaten, Balken ± eine Standardabweichung über die 5 Folds. (Aus der Ausgabe von \code{ml/v4\_ensembles.ipynb}, Beschriftung englisch.)}
+  \label{fig:cv}
+\end{figure}
+
+\paragraph{v5 – ohne gleiche Wand.} Exakt v4 (Kandidaten, Raster, Folds, Auswahlregel), aber ohne die Gleichwand-Fälle: 399 Entwicklungs- und 101 Testfälle. Die Gleichwand-Fälle wurden erst \emph{nach} dem gemeinsamen Split entfernt, die Testfälle sind also eine Teilmenge der bisherigen. Gradient Boosting gewinnt wieder (Tiefe 3, 300 Bäume, Lernrate 0,1; CV-MAE 0,138). Ohne die Gleichwand-Fälle hat das Layout kaum noch Gewicht: gegenüberliegende und übereck liegende Fenster lüften praktisch gleich schnell.
+% Quelle: ml/v5_no_same_wall.ipynb Abschn. 2.1, 4.2, 6 und 8; ml/results/v5_no_same_wall_cv.csv
+
+\section{Die Entscheidung: Endmodell ohne gleiche Wand}\label{sec:entscheidung}
+\textbf{Was v4 zeigt.} Die Residuen (simuliert minus vorhergesagt, auf $\log\tau$) liegen für Fenster an verschiedenen Wänden im Mittel bei −0,03 und +0,04, ohne Muster. Für die 8 Gleichwand-Testfälle liegen sie im Mittel bei +0,42: Das Modell sagt dort einen etwa 1,5-mal zu schnellen Luftaustausch voraus. Die drei größten Fehler im Test sind alle Gleichwand-Fälle (τ um den Faktor 2,2 bis 2,9 unterschätzt).
+% Quelle: fakten.py "ML: v4 Residuen" (exp(0,42) = 1,52; exp(0,79...1,06) = 2,2...2,9)
+
+\textbf{v4 und v5 auf denselben 101 Testfällen} (verschiedene Wände):
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & v4 (mit gleicher Wand trainiert) & v5 (ohne) \\
+\midrule
+MAE von $\log\tau$ & 0,146 & 0,154 \\
+t90: MAE / R² (92 Fälle) & 29\,s / 0,92 & 31\,s / 0,90 \\
+langsame Fälle erkannt (t90 > 600\,s) & 8 von 9 & 6 von 9 \\
+Fehlalarme & 0 von 92 & 1 von 92 \\
+\bottomrule
+\end{tabular}
+\end{center}
+% Quelle: ml/v5_no_same_wall.ipynb Abschn. 5 ("Compared with v4 on the same test cases"), fakten.py "ML: v4 und v5"
+Auf diesen Fällen ist v4 also leicht besser; die 33 Gleichwand-Trainingsfälle stören das Modell für die anderen Layouts nicht. Bei 101 Testfällen sind die Unterschiede aber klein.
+
+\textbf{Entscheidung (Daniel, 26.\,11.\,2026, vorläufig): Das Endmodell ist v5.} Der Grund ist nicht die Genauigkeit, sondern was sich mit den Daten belegen lässt. Für Fenster an derselben Wand gibt es nur 33 Trainings- und 8 Testfälle; die Ergebnisse haben eine Unsicherheit von etwa ±15\,\%, und 9 der 50 Simulationen sind fehlgeschlagen. Eine Vorhersage für diese Fälle wäre nicht ausreichend geprüft, auch wenn ein erster Test ordentlich aussah. Das Endmodell gilt deshalb ausdrücklich nur für Fenster an \emph{verschiedenen} Wänden (gegenüberliegend oder übereck). Dort liegt t90 im Test im Mittel 31\,s daneben (R² 0,90); τ liegt in der Kreuzvalidierung typischerweise um etwa 15\,\% daneben.
+% Quelle: Entscheidung Daniel 2026-11-26 (log.md), ml/results/v5_no_same_wall.csv, ml/results/v5_no_same_wall_cv.csv (CV-MAE 0,138 -> exp-1 = 15 %)
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.8\textwidth]{v4_residuals.png}\\[6pt]
+  \includegraphics[width=0.8\textwidth]{v5_residuals.png}
+  \caption{Test auf $\log\tau$: links jeweils Vorhersage gegen Simulation, rechts die Residuen über der Vorhersage. Oben v4 mit allen 109 Testfällen (die Ausreißer oben rechts sind Gleichwand-Fälle), unten v5 mit den 101 Fällen an verschiedenen Wänden. (Aus den Notebook-Ausgaben, Beschriftung englisch.)}
+  \label{fig:residuen}
+\end{figure}
+
+\section{Grenzen}
+\begin{itemize}
+  \item \textbf{Kein unabhängiger Test.} Dieselben Testfälle wurden für den Vergleich aller Versionen benutzt; Entscheidungen zwischen den Versionen beruhen teilweise darauf. Die Testwerte sind deshalb eher leicht zu optimistisch. Der dafür vorgesehene Lauf \code{test-v1} (30 neue Fälle) wurde nicht mehr gerechnet.
+  \item \textbf{Gültigkeitsbereich:} Fenster an verschiedenen Wänden, Wind 1–5\,m/s, nur von Süden, Raum und Fenster in der beschriebenen Größe.
+  \item \textbf{Modellannahmen der Simulation:} keine Temperatureffekte (warme Raumluft, kalte Außenluft), leerer Raum, gemittelte Turbulenz (RANS) statt aufgelöster Wirbel.
+  \item \textbf{Daten:} die 9 fehlgeschlagenen Gleichwand-Fälle wurden nicht neu gerechnet; der Datensatz enthält mehr gedrehte als gekippte Fenster (746 gegen 336).
+\end{itemize}
+% Quelle: PLAN.md:3,18,20 (isotherm, Südwind), PLAN.md:109 (RANS/LES), VENTILATION_CFD_PROJECT.md:30,240 (leerer Raum), PLAN.md:288-291 (offene Schritte), fakten.py
+
+% ================================================================================================
+\section{Ausblick: ein kleines neuronales Netz}
+Als nächster Schritt bietet sich ein kleines neuronales Netz an. Es wurde noch nicht trainiert; hier ist nur skizziert, wie es in den bestehenden Ablauf passt.
+\begin{itemize}
+  \item \textbf{Umsetzung:} \code{MLPRegressor} aus scikit-learn als letzter Schritt derselben Pipeline. Die Eingänge werden dort schon standardisiert, was ein neuronales Netz braucht. Ein bis zwei verdeckte Schichten mit wenigen Neuronen genügen für zehn Eingänge.
+  \item \textbf{Gegen Overfitting:} Mit rund 400 Trainingsfällen ist der Datensatz für ein Netz klein. Helfen würden L2-Regularisierung (\code{alpha}), frühes Stoppen (\code{early\_stopping}) und dieselbe 5-fache Kreuzvalidierung zur Wahl von Größe und Regularisierung. Maßstab ist v5: Das Netz muss dessen CV-Fehler (0,138 auf $\log\tau$) unterbieten.
+  \item \textbf{Möglicher Vorteil:} Ein Netz liefert eine glatte Funktion statt der Stufen der Baummodelle. Außerdem kann \code{MLPRegressor} mehrere Zielgrößen gleichzeitig lernen, etwa alle 20 Punkte der Frischluftkurve statt nur τ, und so die ganze Kurve vorhersagen.
+  \item \textbf{Weitere Schritte:} mehr Gleichwand-Fälle mit Methode B (nach Korrektur der Lösereinstellung), um diesen Bereich doch abzudecken, und der unabhängige Testlauf \code{test-v1}.
+\end{itemize}
+% Quelle: Konzept, keine Ergebnisse. scikit-learn 1.5.2 (ml/requirements.txt): MLPRegressor mit alpha, early_stopping, Mehrfachziel.
+
+\end{document}

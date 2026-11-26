@@ -729,3 +729,21 @@ Template:
   - Noted in the notebook that two best gradient-boosting settings lie at the edge of the grid but on a flat part (differences far below the fold variation), so the grid was kept.
   - Added v5 to the flow diagrams; updated `ml/README.md`, README.md and PLAN.md.
 - **Human decisions / review:** Daniel chose to repeat v4 without the same-wall cases.
+
+## 2026-11-26 — End of simulations, final model v5, internal write-up for the presentation
+- **Who:** Daniel
+- **AI tool / model:** Claude Code (Claude Opus 5.5)
+- **What the AI did:**
+  - Collected the facts for the write-up from the repo with two read-only search agents (CFD setup; dataset and run history) and checked them against the data. Found and corrected four points in the existing docs:
+    - The "−10…+15 %" A-vs-B agreement for the 41 same-wall cases (PLAN.md §9) holds for the air replaced after 600 s, not for τ. For τ, A differs from B by −14 … +43 %.
+    - The 9 frozen-tracer cases are exactly the 9 weakest room flows of all 50 same-wall cases.
+    - The tracer fix, the rerun and `test-v1` never happened.
+    - Some runtime and mesh figures in README.md are outdated. The write-up uses the measured values from the dataset.
+  - Wrote `docs/writeup/writeup.tex` (German, 12 pages):
+    - Part I explains the simulation for readers without CFD knowledge: setup, inputs, the four steps of a case, methods A/B and decision M1, checks, the runs in stages and why the same-wall results look poor.
+    - Part II covers the ML part with lecture knowledge: data preparation, versions v0–v5, the decision for v5, limitations, and an outlook on a small neural network (concept only, nothing trained).
+  - Every number has a `% Quelle:` comment. Derived numbers come from `docs/writeup/fakten.py`; the new τ-per-layout figure and the figures taken from the notebook outputs come from `docs/writeup/make_figures.py`.
+  - Updated the status in AGENTS.md, README.md, PLAN.md §9 and `ml/README.md`.
+- **Human decisions / review:**
+  - Daniel decided that no more simulations will run. He chose v5 (without same-wall cases) as the provisional final model, because there are too few same-wall data, even though v4 is slightly more accurate on the same test cases.
+  - He asked for the write-up in German, about the runs in stages, and placed in `docs/writeup/`.

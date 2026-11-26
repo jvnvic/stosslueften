@@ -16,9 +16,10 @@ This project runs automated **OpenFOAM** simulations of *Stoßlüften*: opening 
 | Tracer (air replacement) and metrics | ✅ runs on the frozen steady flow |
 | Solver benchmark: comparison with a fully transient run | ✅ decided: fast method for windows on different walls, exact method for the same wall (see below) |
 | Mesh study | ✅ snappyHexMesh, medium cell sizes (see PLAN.md §6) |
-| Parameter sweep, dataset | 🟡 **training dataset ready: [results/dataset_550/](results/README.md)**, 550 simulations, 541 usable. 9 same-wall cases need a rerun (frozen tracer, PLAN.md §9); the 30 test cases follow |
+| Parameter sweep, dataset | ✅ **[results/dataset_550/](results/README.md)**: 550 simulations, 541 usable. No more simulations (2026-11-26): the 9 failed same-wall cases (frozen tracer, PLAN.md §9) and the 30 test cases (`test-v1`) were not run |
 | Remote runner and dashboard for the simulation PC | ✅ running on the simulation PC ([hpc/README.md](hpc/README.md)). The web dashboard is switched off (GitHub Pages, 2026-11-05) |
-| ML surrogate model | 🟡 started: one notebook per model version in [ml/](ml/README.md). v0 (seminar template, t90 directly), v1 (τ, then t90), v2 (log wind speed as input) v3 (cross-validation and tuning, seminar unit 4) v4 (random forest and gradient boosting) and v5 (v4 without same-wall cases) are done; best so far: v4's gradient boosting, t90 typically 31 s off |
+| ML surrogate model | ✅ versions v0–v5 in [ml/](ml/README.md); final model v5: gradient boosting for windows on different walls, t90 typically 31 s off (R² 0.90) |
+| Presentation | 🟡 internal write-up in German: [docs/writeup/writeup.pdf](docs/writeup/writeup.pdf) |
 
 ## The dataset
 
@@ -174,6 +175,7 @@ Invalid values stop with a message that says what to fix. `geometry.render` take
 | `geometry/` | Window placement, the Gmsh geometry and mesh generator, and the 3D renders |
 | `docs/images/` | Pictures used in this README |
 | `docs/overview/` | One-page project overview (LaTeX and PDF) |
+| `docs/writeup/` | Internal write-up for the presentation (German, LaTeX and PDF), with the scripts for its numbers and figures |
 | `docs/demo/` | Pictures of two randomly drawn demo cases (`configs/demo/`): setup, streamlines, mesh |
 | `tests/` | Automated tests |
 | `hpc/` | Remote sweep runner and dashboard ([hpc/README.md](hpc/README.md)); `hpc/setup/` sets up the simulation PC |
