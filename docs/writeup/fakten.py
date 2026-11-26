@@ -56,6 +56,11 @@ v2_run = next(r for r in status["runs"] if r["run_id"] == "train-a-v2")
 slot_minutes = (v2_run["finished"] - v2_run["started"]) / 60 * v2_run["slots"]
 print(f"In der Zeit von train-a-v2 ({slot_minutes / 60 / v2_run['slots']:.1f} h, {v2_run['slots']} Fälle gleichzeitig) "
       f"wären bei der Median-Rechenzeit etwa {slot_minutes / median_min['B']:.0f} Gleichwand-Fälle (B) möglich gewesen")
+n_per_layout = (df_all["layout"] == "opposite_walls").sum()
+hours = n_per_layout * median_min["B"] / v2_run["slots"] / 60
+print(f"{n_per_layout} Gleichwand-Fälle (so viele wie je anderes Layout) bräuchten bei der Median-Rechenzeit und "
+      f"{v2_run['slots']} Fällen gleichzeitig etwa {hours:.0f} h = {hours / 24:.1f} Tage "
+      f"(Methode A: {n_per_layout * median_min['A'] / v2_run['slots'] / 60:.0f} h)")
 
 head("Gitterzellen (n_cells)")
 print(ok["n_cells"].describe()[["mean", "min", "max"]].round(0))

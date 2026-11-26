@@ -747,3 +747,15 @@ Template:
 - **Human decisions / review:**
   - Daniel decided that no more simulations will run. He chose v5 (without same-wall cases) as the provisional final model, because there are too few same-wall data, even though v4 is slightly more accurate on the same test cases.
   - He asked for the write-up in German, about the runs in stages, and placed in `docs/writeup/`.
+
+## 2026-11-26 — Same-wall windows out of scope
+- **Who:** Daniel
+- **AI tool / model:** Claude Code (Claude Opus 5.5)
+- **What the AI did:**
+  - Added the reasons to the decision section of the write-up (`docs/writeup/writeup.tex`, section 11) and to its summary:
+    - too little tested data;
+    - too costly: 250 same-wall cases would take about 214 h on the simulation PC, vs. 14 h with method A, computed in `fakten.py`;
+    - not Stoßlüften in the sense of the project question: only 7 of 41 same-wall cases reach 90 % within 10 min, and on average 74 % of the air is replaced after 10 min vs. 97 % for windows on different walls.
+  - Replaced the outlook step "more same-wall cases" with the independent test on the 20 `test-v1` cases on different walls. The frozen-tracer setting only affected same-wall cases, so its fix is not needed for the model's scope.
+  - Recorded the decision in PLAN.md §9, `ml/README.md` and AGENTS.md.
+- **Human decisions / review:** Daniel decided that same-wall windows will not be simulated in future: the simulation effort is too high, and same-wall airing is not really Stoßlüften. Had the project continued, the layout would have been removed from the requirements.

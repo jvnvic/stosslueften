@@ -16,7 +16,7 @@ This is a uni project for the Master's course *Machine Learning* (Hochschule Han
   - The inputs and CSV columns are decided and frozen (PLAN.md §2–3). The runs `train-v1` (150), `train-a-v1` and `train-a-turn-v1` (50 extra method A cases each), `train-a-v2` (300 extra method A cases) and `test-v1` (30) are drawn in `configs/sweep/`.
   - The remote runner (`hpc/`) runs on the simulation PC; its dashboard is off since 2026-11-05 (GitHub Pages). All four training runs are done (550 cases).
   - The training CSV is `results/dataset_550/dataset_550.csv` (2026-11-11: 541 ok, 9 failed: a frozen tracer in weak same-wall flows). `results/summary.csv` is the first 250 of these rows.
-  - **No more simulations** (Daniel, 2026-11-26): the tracer fix, the rerun of the 9 cases and `test-v1` will not happen; they are reported as limitations. Final model: v5 (gradient boosting, windows on different walls only), see `ml/README.md`.
+  - **No more simulations** (Daniel, 2026-11-26): the tracer fix, the rerun of the 9 cases and `test-v1` will not happen; they are reported as limitations. Final model: v5 (gradient boosting, windows on different walls only), see `ml/README.md`. Same-wall windows are out of scope and will not be simulated in future (too costly; not Stoßlüften in the project's sense).
 - Deadline: less than 6 weeks from 2026-10-14.
 
 ## Environment

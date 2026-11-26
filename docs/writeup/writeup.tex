@@ -55,7 +55,7 @@ Wir haben untersucht, wie schnell beim Stoßlüften die Luft in einem Raum mit z
 % Quelle: ml/results/v5_no_same_wall.csv (MAE 31,0 s, R² 0,904, 92 Fälle), PLAN.md:188 (±15 %), fakten.py (41 Fälle), Abschnitte 12 und 7
 \begin{itemize}
   \item \textbf{Endmodell (v5):} Gradient Boosting auf $\log\tau$, nur für Fenster an \emph{verschiedenen} Wänden. Auf 92 Testfällen liegt die vorhergesagte Zeit bis 90\,\% Luftaustausch (t90) im Mittel 31\,s daneben, R²\,=\,0,90.
-  \item \textbf{Fenster an derselben Wand} sind physikalisch schwierig (kaum Durchströmung), numerisch unsicherer (±15\,\%) und im Datensatz selten (41 Fälle). Sie sind deshalb nicht Teil des Endmodells.
+  \item \textbf{Fenster an derselben Wand} sind physikalisch schwierig (kaum Durchströmung), numerisch unsicherer (±15\,\%) und im Datensatz selten (41 Fälle). Sie sind nicht Teil des Endmodells und werden auch künftig nicht simuliert: Ein Fall kostet etwa 15-mal so viel Rechenzeit, und nur 17\,\% dieser Fälle erreichen in 10 Minuten den schnellen Luftaustausch, um den es beim Stoßlüften geht.
   \item \textbf{Grenzen:} Der unabhängige Testlauf (\code{test-v1}, 30 Fälle) wurde nicht mehr gerechnet; die Testfälle aus dem Datensatz wurden für den Vergleich mehrerer Versionen benutzt. Nur eine Windrichtung, keine Temperatureffekte, leerer Raum.
 \end{itemize}
 
@@ -353,8 +353,15 @@ Fehlalarme & 0 von 92 & 1 von 92 \\
 % Quelle: ml/v5_no_same_wall.ipynb Abschn. 5 ("Compared with v4 on the same test cases"), fakten.py "ML: v4 und v5"
 Auf diesen Fällen ist v4 also leicht besser; die 33 Gleichwand-Trainingsfälle stören das Modell für die anderen Layouts nicht. Bei 101 Testfällen sind die Unterschiede aber klein.
 
-\textbf{Entscheidung (Daniel, 26.\,11.\,2026, vorläufig): Das Endmodell ist v5.} Der Grund ist nicht die Genauigkeit, sondern was sich mit den Daten belegen lässt. Für Fenster an derselben Wand gibt es nur 33 Trainings- und 8 Testfälle; die Ergebnisse haben eine Unsicherheit von etwa ±15\,\%, und 9 der 50 Simulationen sind fehlgeschlagen. Eine Vorhersage für diese Fälle wäre nicht ausreichend geprüft, auch wenn ein erster Test ordentlich aussah. Das Endmodell gilt deshalb ausdrücklich nur für Fenster an \emph{verschiedenen} Wänden (gegenüberliegend oder übereck). Dort liegt t90 im Test im Mittel 31\,s daneben (R² 0,90); τ liegt in der Kreuzvalidierung typischerweise um etwa 15\,\% daneben.
-% Quelle: Entscheidung Daniel 2026-11-26 (log.md), ml/results/v5_no_same_wall.csv, ml/results/v5_no_same_wall_cv.csv (CV-MAE 0,138 -> exp-1 = 15 %)
+\textbf{Entscheidung (26.\,11.\,2026): Das Endmodell ist v5, und Fenster an derselben Wand gehören nicht mehr zur Fragestellung.} Der Grund ist nicht die Genauigkeit. Drei Gründe sprechen dagegen, diesen Fall weiter abzudecken:
+\begin{enumerate}
+  \item \textbf{Zu wenig geprüft:} Für Fenster an derselben Wand gibt es nur 33 Trainings- und 8 Testfälle; die Ergebnisse haben eine Unsicherheit von etwa ±15\,\%, und 9 der 50 Simulationen sind fehlgeschlagen. Eine Vorhersage für diese Fälle wäre nicht ausreichend belegt, auch wenn ein erster Test ordentlich aussah.
+  \item \textbf{Zu teuer, um das zu ändern:} Ein Gleichwand-Fall braucht die genaue Methode B und damit im Median 103 statt 7\,min. 250 solche Fälle, so viele wie für jedes andere Layout, bräuchten auf dem Simulations-PC etwa 214\,h, also rund 9 Tage Rechenzeit (mit Methode A: 14\,h).
+  \item \textbf{Kein Stoßlüften im Sinn unserer Fragestellung:} Stoßlüften soll die Raumluft in wenigen Minuten austauschen. Mit beiden Fenstern in einer Wand erreichen nur 7 von 41 Fällen (17\,\%) innerhalb von 10 Minuten 90\,\% Luftaustausch; im Mittel sind nach 10 Minuten erst 74\,\% ersetzt, bei Fenstern an verschiedenen Wänden 97\,\%.
+\end{enumerate}
+Hätten wir weiter an dem Projekt gearbeitet, hätten wir dieses Layout deshalb aus den Anforderungen gestrichen. Das Endmodell gilt ausdrücklich nur für Fenster an \emph{verschiedenen} Wänden (gegenüberliegend oder übereck). Dort liegt t90 im Test im Mittel 31\,s daneben (R² 0,90); τ liegt in der Kreuzvalidierung typischerweise um etwa 15\,\% daneben.
+% Quelle: Entscheidung 2026-11-26 (log.md), fakten.py "Rechenzeit pro Fall" (214 h für 250 B-Fälle, 14 h mit A) und "Je Layout" (7 von 41, 74 % / 97 %),
+% README.md:3 (Stoßlüften = Fenster für einige Minuten weit öffnen), ml/results/v5_no_same_wall.csv, ml/results/v5_no_same_wall_cv.csv (CV-MAE 0,138 -> exp-1 = 15 %)
 
 \begin{figure}[ht]
   \centering
@@ -380,8 +387,9 @@ Als nächster Schritt bietet sich ein kleines neuronales Netz an. Es wurde noch 
   \item \textbf{Umsetzung:} \code{MLPRegressor} aus scikit-learn als letzter Schritt derselben Pipeline. Die Eingänge werden dort schon standardisiert, was ein neuronales Netz braucht. Ein bis zwei verdeckte Schichten mit wenigen Neuronen genügen für zehn Eingänge.
   \item \textbf{Gegen Overfitting:} Mit rund 400 Trainingsfällen ist der Datensatz für ein Netz klein. Helfen würden L2-Regularisierung (\code{alpha}), frühes Stoppen (\code{early\_stopping}) und dieselbe 5-fache Kreuzvalidierung zur Wahl von Größe und Regularisierung. Maßstab ist v5: Das Netz muss dessen CV-Fehler (0,138 auf $\log\tau$) unterbieten.
   \item \textbf{Möglicher Vorteil:} Ein Netz liefert eine glatte Funktion statt der Stufen der Baummodelle. Außerdem kann \code{MLPRegressor} mehrere Zielgrößen gleichzeitig lernen, etwa alle 20 Punkte der Frischluftkurve statt nur τ, und so die ganze Kurve vorhersagen.
-  \item \textbf{Weitere Schritte:} mehr Gleichwand-Fälle mit Methode B (nach Korrektur der Lösereinstellung), um diesen Bereich doch abzudecken, und der unabhängige Testlauf \code{test-v1}.
+  \item \textbf{Weitere Schritte:} der unabhängige Testlauf, bei dem nur noch die 20 Fälle von \code{test-v1} an verschiedenen Wänden gebraucht würden. Gleichwand-Fälle werden nicht mehr simuliert (Abschnitt~\ref{sec:entscheidung}). Die Lösereinstellung, die den Farbstoff einfrieren ließ, betraf nur Gleichwand-Fälle; für den Gültigkeitsbereich des Modells ist ihre Korrektur nicht nötig.
 \end{itemize}
 % Quelle: Konzept, keine Ergebnisse. scikit-learn 1.5.2 (ml/requirements.txt): MLPRegressor mit alpha, early_stopping, Mehrfachziel.
+% Quelle (Weitere Schritte): fakten.py "Läufe" (test-v1: 10 Fälle je Layout -> 20 an verschiedenen Wänden, spec.yaml n_cases 30), results/dataset_550/dataset_info.json (eingefroren nur die 9 Gleichwand-Fälle)
 
 \end{document}
